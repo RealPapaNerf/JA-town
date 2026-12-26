@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tony’s Pizza Place</title>
+<meta name="claude:search" content="A third-person 3D multiplayer pizza shop roleplay game. Players join with a game code, work shifts as cashier, cook, manager, drive-through or delivery driver, serve bot customers and drive around a neighborhood.">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{--card:#fff6e3;--ink:#2b1d14;--red:#b3261e;--green:#2f6b3a;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--card:#33241b;--ink:#fbeed2;color-scheme:dark}}
+html,body{margin:0;height:100%;overflow:hidden;background:#9fd0ee;font:600 14px Nunito,sans-serif;color:var(--ink)}
+canvas{display:block;touch-action:none}
+.box{position:fixed;background:var(--card);border:3px solid var(--red);border-radius:10px;padding:8px 10px}
+h1{font:34px 'Lilita One',sans-serif;color:var(--red);margin:0 0 8px}
+button,input,select{font:800 14px Nunito,sans-serif;border-radius:8px;border:2px solid var(--green);padding:8px 10px;background:var(--card);color:var(--ink)}
+button{background:var(--green);color:#fff;cursor:pointer}
+#start{left:50%;top:50%;transform:translate(-50%,-50%);width:min(320px,86vw);display:grid;gap:8px;z-index:5}
+#top{left:8px;top:calc(8px + env(safe-area-inset-top,0px));max-width:250px}
+#orders{right:8px;top:calc(8px + env(safe-area-inset-top,0px));max-width:190px;max-height:40vh;overflow:auto;font-size:12px}
+#orders div{border-bottom:1px dashed var(--red);padding:3px 0}
+#act{position:fixed;right:16px;bottom:calc(24px + env(safe-area-inset-bottom,0px));max-width:55vw;background:var(--red);border-color:#fff;font-size:17px;padding:14px 18px}
+#make{left:50%;top:50%;transform:translate(-50%,-50%);width:min(330px,86vw);z-index:4}
+#make label{display:inline-block;margin:4px 8px 4px 0}
+#stick{position:fixed;left:18px;bottom:calc(20px + env(safe-area-inset-bottom,0px));width:110px;height:110px;border-radius:50%;background:#0004;border:2px solid #fff;touch-action:none}
+#msg{left:50%;bottom:220px;transform:translateX(-50%);text-align:center;width:max-content;max-width:80vw}
+#mgr{left:50%;top:50%;transform:translate(-50%,-50%);width:min(360px,90vw);max-height:70vh;overflow:auto;z-index:4}
+#mgr div{margin:6px 0}
+#speech{left:50%;top:24%;transform:translateX(-50%);width:min(320px,80vw);font-size:18px;z-index:3;pointer-events:none}
+#burn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(140px + env(safe-area-inset-bottom,0px));width:min(300px,60vw);text-align:center;pointer-events:none}
+#burn i{display:block;height:14px;border-radius:7px;margin-top:4px}
+#horn{position:fixed;right:16px;bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+#addr{left:50%;top:38%;transform:translateX(-50%);font:22px 'Lilita One',sans-serif;text-align:center;width:max-content;max-width:80vw;pointer-events:none}
+[hidden]{display:none!important}
+</style></head><body>
+<div id="start" class="box"><h1>Tony’s Pizza Place</h1>
+<input id="name" maxlength="12" placeholder="Your name">
+<button id="create">Create a new game</button>
+<input id="code" maxlength="4" placeholder="Game code">
+<button id="join">Join with code</button>
+<small>Move with WASD or the joystick. Drag to look. Press E or the red button to act. Press Space (or ⬆ on a phone) to jump.</small></div>
+<div id="hud" hidden>
+<div id="top" class="box"><div id="stat"></div><select id="role">
+<option value="order">Take orders</option><option value="cook">Make pizza and drinks</option><option value="mgr">Manager</option><option value="drive">Drive-through</option><option value="del">Delivery</option><option value="phone">Phone answerer</option><option value="fired" disabled>Fired</option></select><div id="hint"></div></div>
+<div id="orders" class="box"></div>
+<div id="msg" class="box" hidden></div>
+<button id="act" hidden></button><div id="speech" class="box" hidden></div><div id="burn" class="box" hidden><span></span><i></i></div><button id="jump" aria-label="Jump" style="position:fixed;right:16px;bottom:calc(150px + env(safe-area-inset-bottom,0px));font-size:24px;width:56px;height:56px;touch-action:none">⬆</button><button id="horn" hidden>Honk (H)</button><div id="addr" class="box" hidden></div><div id="stick"></div></div>
+<div id="mgr" class="box" hidden><b>Manager computer</b><div id="staff"></div><div><button id="stock">Order 10 dough ($20)</button> <button id="rush">Rush order</button> <button id="open">Open or close shop</button></div><div><select id="note"></select> <button id="tell">Announce</button></div><button id="shut">Close</button></div>
+<div id="make" class="box" hidden><div id="ticket"></div><div id="tops"></div><select id="drink"></select><br><br><button id="bake">Make the pizza</button> <button id="close">Close</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),T=THREE;
+const TOPS=['Pepperoni','Mushroom','Peppers','Olives','Ham','Pineapple'],DRINKS=['Cola','Lemonade','Orange soda','Water'];
+const ren=new T.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,1.75));ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;ren.outputEncoding=T.sRGBEncoding;document.body.prepend(ren.domElement);
+const scene=new T.Scene();scene.background=new T.Color(0x9fd0ee);scene.fog=new T.Fog(0x9fd0ee,90,240);
+const cam=new T.PerspectiveCamera(60,1,.1,400);
+const fit=()=>{ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()};onresize=fit;fit();
+scene.add(new T.HemisphereLight(0xdcefff,0x6b5a45,.75));
+const sun=new T.DirectionalLight(0xfff0d0,.75);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-40,right:40,top:40,bottom:-40,far:150});sun.shadow.bias=-.0005;scene.add(sun,sun.target);
+
+function tex(base,draw,rx,ry){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.fillStyle=base;g.fillRect(0,0,128,128);draw(g);const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rx,ry);t.encoding=T.sRGBEncoding;return t}
+const speck=col=>g=>{g.fillStyle=col;for(let i=0;i<500;i++)g.fillRect(Math.random()*128,Math.random()*128,2,2)};
+const brick=g=>{g.fillStyle='#d8c7b0';for(let y=0;y<128;y+=16){g.fillRect(0,y,128,2);for(let x=(y/16%2)*16;x<128;x+=32)g.fillRect(x,y,2,16)}};
+const checker=g=>{g.fillStyle='#8f2a22';g.fillRect(0,0,64,64);g.fillRect(64,64,64,64)};
+const mats={};const M=c=>typeof c==='object'?c:mats[c]||(mats[c]=new T.MeshStandardMaterial({color:c,roughness:.75}));
+const TM=t=>new T.MeshStandardMaterial({map:t,roughness:.85});
+const solids=[];
+function add(geo,c,x,y,z,p=scene){const m=new T.Mesh(geo,M(c));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}
+const box=(w,h,d,c,x,y,z,p)=>add(new T.BoxGeometry(w,h,d),c,x,y,z,p);
+const cyl=(r,h,c,x,y,z,p)=>add(new T.CylinderGeometry(r,r,h,16),c,x,y,z,p);
+const ball=(r,c,x,y,z,p)=>add(new T.SphereGeometry(r,14,10),c,x,y,z,p);
+const block=(x,z,w,d)=>solids.push([x-w/2,z-d/2,x+w/2,z+d/2]);
+function solid(w,h,d,c,x,z){block(x,z,w,d);return box(w,h,d,c,x,h/2,z)}
+function sign(text,w,h,x,y,z,ry=0,bg='#b3261e'){const c=document.createElement('canvas');c.width=512;c.height=Math.round(512*h/w);const g=c.getContext('2d');g.fillStyle=bg;g.fillRect(0,0,512,c.height);g.fillStyle='#fff6e3';g.textAlign='center';g.textBaseline='middle';const L=text.split('\n');L.forEach((s,i)=>{g.font=`${Math.min(52,c.height/L.length*.7)}px 'Lilita One',sans-serif`;g.fillText(s,256,c.height*(i+.5)/L.length,490)});const t=new T.CanvasTexture(c);t.encoding=T.sRGBEncoding;const m=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:t}));m.position.set(x,y,z);m.rotation.y=ry;scene.add(m)}
+const ground=(w,d,m,x,y,z)=>{const p=box(w,.1,d,m,x,y-.05,z);p.castShadow=false;return p};
+
+let roof,door=[],roads=TM(tex('#3d4045',speck('#55585e'),12,12));
+function build(){
+ground(400,400,TM(tex('#5f9c45',speck('#76b556'),80,80)),0,-.03,40);
+ground(32,34,TM(tex('#efe3c8',checker,10,10)),0,.02,-13);
+ground(20,16,TM(tex('#b9bcc0',speck('#999'),6,5)),-6,.03,-22);
+ground(12,16,TM(tex('#8a5a35',speck('#6d4527'),4,5)),10,.03,-22);
+ground(36,24,roads,2,.01,18);ground(5,62,roads,-20,.02,0);
+ground(280,10,roads,0,.015,36);ground(8,70,roads,-70,.012,70);ground(8,70,roads,70,.012,70);ground(148,9,roads,0,.018,100);
+for(let x=-134;x<136;x+=8)ground(3,.25,M(0xf2c94c),x,.05,36);
+for(let x=-12;x<=12;x+=6)ground(.15,6,M(0xffffff),x,.05,22);
+const bw=TM(tex('#a4432f',brick,6,2)),inner=M(0xf3e2bd);
+const wall=(x1,z1,x2,z2,m)=>solid(Math.max(x2-x1,.4),3.6,Math.max(z2-z1,.4),m,(x1+x2)/2,(z1+z2)/2);
+wall(-16,4,-2,4,bw);wall(2,4,16,4,bw);wall(-16,-30,16,-30,bw);wall(16,-30,16,4,bw);
+wall(-16,-30,-16,-13,bw);wall(-16,-11,-16,4,bw);block(-16,-12,.4,2);box(.6,1.1,2,0x777777,-16,.55,-12);box(.5,.8,2,bw,-16,3.2,-12);
+wall(-16,-14,-10,-14,inner);wall(-7,-14,8,-14,inner);wall(11,-14,16,-14,inner);wall(4,-30,4,-14,inner);
+for(const s of[-1,1]){const h=new T.Group();h.position.set(s*2,0,4);scene.add(h);box(1.95,2.9,.12,new T.MeshStandardMaterial({color:0x9fd8e8,transparent:true,opacity:.55}),-s,1.45,0,h);box(.08,.5,.25,0xd4af37,-s*1.75,1.3,0,h);door.push([h,s])}
+box(4.4,.7,.5,bw,0,3.25,4);
+for(const x of[-12,-7,7,12]){box(3.4,1.8,.5,0x7fb8d8,x,1.8,4);box(3.6,.12,.7,0xffffff,x,.85,4);for(let i=0;i<6;i++)box(.6,.12,1.2,i%2?0xffffff:0xb3261e,x-1.5+i*.6,2.95,4.7).rotation.x=.3}
+roof=new T.Group();scene.add(roof);box(33,.4,35,0x70352a,0,3.85,-13,roof);
+sign('TONY’S PIZZA PLACE',12,1.8,0,4.9,4.3);sign('DRIVE-THRU ➜',3,.8,-18,2.8,2);
+sign('MENU\nCheese or any toppings  $14\nDelivered to your door  $20\nCola · Lemonade · Orange · Water',9,2.4,0,2.3,-13.75,0,'#2b1d14');
+sign('KITCHEN',2.6,.5,-8.5,3.2,-13.7,0,'#2f6b3a');sign('MANAGER',2.6,.5,9.5,3.2,-13.7,0,'#2f6b3a');
+solid(20,1.05,1,0x8f2a22,0,-8);box(20.3,.1,1.3,0xeeeeee,0,1.1,-8);
+for(const x of[-4,0,4]){box(.8,.35,.6,0x333333,x,1.33,-8);box(.6,.4,.08,0x66ddaa,x,1.7,-8.15)}
+box(2,.1,.8,0xc0c0c0,8,1.2,-8);sign('PICK UP',2,.45,8,.7,-7.45);
+for(const x of[-11,-6,6,11])for(const z of[-3.5,1]){cyl(.9,.1,0xc58b52,x,.95,z);cyl(.1,.95,0x333333,x,.47,z);block(x,z,1,1);cyl(.07,.25,0xb3261e,x,1.12,z);for(const s of[-1,1]){box(.7,.1,.7,0x2f6b3a,x+s*1.4,.55,z);box(.1,.8,.7,0x2f6b3a,x+s*1.75,.95,z);box(.5,.5,.5,0x333333,x+s*1.4,.27,z)}}
+for(const x of[-13,-9,-5]){solid(3.2,2,1.6,0x8a8f96,x,-28.7);box(2.2,.7,.05,new T.MeshStandardMaterial({color:0x331100,emissive:0xff6a00}),x,1.15,-27.88);box(2.4,.1,.15,0xdddddd,x,1.65,-27.8);box(.6,1.6,.6,0x777777,x,2.8,-29)}
+solid(8,1,1.8,0xd9dde2,-7,-21);
+for(let i=0;i<8;i++){cyl(.22,.18,[0xb3261e,0xead27a,0x3f7d35,0x222222,0xe8a0a0,0xf2c94c,0xfff6e3,0x8a5a35][i],-10.4+i*.55,1.1,-21.5)}
+for(const x of[-8.5,-5.5]){cyl(.55,.07,0xe0b068,x,1.05,-20.6);cyl(.45,.08,0xf2c94c,x,1.07,-20.6)}
+solid(2,2.8,1.4,0xf4f4f4,-14.8,-18);solid(2.4,1.9,1,0x9b1c1c,1,-15);DRINKS.forEach((_,i)=>box(.3,.3,.2,[0x3b1f0f,0xf7e463,0xf28c28,0x9fd8ff][i],.1+i*.6,1.45,-15.55));
+for(let i=0;i<12;i++)box(1,.18,1,0xd9b98a,2.8,.2+i*.19,-27);block(2.8,-27,1,1);
+solid(3.6,.95,1.6,0x6b4226,11,-24);box(1.2,.7,.08,0x222222,11,1.4,-24.3);box(.9,.05,.4,0x444444,11,1,-23.8);
+for(const z of[-26,-21.8]){box(.9,.12,.9,0x222222,11,.6,z);box(.9,1,.12,0x222222,11,1.15,z+(z<-24?-.45:.45))}
+solid(1,2.2,3,0x777c85,15.2,-27);cyl(.4,.6,0x8a5a35,5,.3,-29);ball(.7,0x3f7d35,5,1.2,-29);
+for(let x=-120;x<=120;x+=18)for(const z of[27,47])if(Math.abs(x)>24||z>40){cyl(.25,2,0x6b4226,x,1,z);ball(1.6,0x3f7d35,x,3,z);block(x,z,.6,.6)}
+}
+const houses=[];
+function house(x,z,f,n){const col=[0xe8d5b0,0xa9c5d9,0xd9a4a0,0xb8d0a8][n%4];solid(9,3.6,7,col,x,z);const r=add(new T.ConeGeometry(7,2.6,4),0x5a3b32,x,4.9,z);r.rotation.y=Math.PI/4;r.scale.z=.8;
+box(1.3,2.4,.05,0x1a120d,x,1.2,z+f*3.52);const door=new T.Group();door.position.set(x-.65,0,z+f*3.6);scene.add(door);box(1.3,2.4,.1,0x6b4226,.65,1.2,0,door);ball(.08,0xd4af37,1.05,1.1,f*.1,door);
+const bot=person([0x2472b5,0x7b4fa3,0x2f8a57,0xd9822b][n%4],false);bot.position.set(x,0,z+f*3.75);bot.rotation.y=f>0?0:Math.PI;bot.visible=false;
+for(const i of[-2.7,2.7])box(1.8,1.3,.2,0x7fb8d8,x+i,1.9,z+f*3.55);ground(1.6,3.5,M(0xbbbbbb),x,.04,z+f*5.2);
+const addr=n+(f>0?' Maple Street':' Oak Street');sign(addr,6.5,1.5,x,4.7,z+f*4.3,f>0?0:Math.PI,'#2b1d14');houses.push({n,addr,x,z:z+f*5,f,door,bot})}
+
+function person(shirt,worker){const g=new T.Group(),skin=[0xf1c9a5,0xc68642,0x8d5524,0xffdbac][Math.random()*4|0],limbs=[];
+const limb=(x,y,w,c,len)=>{const p=new T.Group();p.position.set(x,y,0);g.add(p);box(w,len,w,c,0,-len/2,0,p);limbs.push(p);return p};
+for(const s of[-1,1])box(.28,.12,.4,0x222222,0,-.75,.06,limb(s*.18,.81,.27,0x2e3a55,.8));
+for(const s of[-1,1])ball(.11,skin,0,-.72,0,limb(s*.46,1.55,.19,shirt,.68));
+box(.72,.82,.42,shirt,0,1.2,0,g);box(.7,.14,.4,0x2e3a55,0,.82,0,g);cyl(.11,.16,skin,0,1.66,0,g);ball(.31,skin,0,1.93,0,g);for(const s of[-1,1])ball(.04,0x222222,s*.11,1.98,.29,g);box(.15,.035,.05,0x9b3b3b,0,1.82,.3,g);
+ball(.31,0x3b2314,0,1.99,-.08,g);
+if(worker){box(.52,.75,.05,0xffffff,0,1.05,.23,g);ball(.08,0xb3261e,0,1.25,.26,g);cyl(.32,.18,0xb3261e,0,2.22,0,g);box(.4,.05,.3,0xb3261e,0,2.15,.34,g);box(.5,.08,.05,0xffffff,0,2.22,.31,g)}
+g.userData={limbs};scene.add(g);return g}
+function walk(g,moving,t,carry){g.userData.limbs.forEach((l,i)=>l.rotation.x=carry&&i>1?-1.25:moving?Math.sin(t*9)*(i===1||i===2?-.7:.7):0)}
+function car(col){const g=new T.Group();box(2.2,.7,4.2,col,0,.75,0,g);box(2,.7,2.1,col,0,1.4,-.2,g);box(2.04,.5,1.8,0x26333f,0,1.45,-.2,g);box(2.05,.12,2.15,col,0,1.8,-.2,g);
+for(const x of[-1.1,1.1])for(const z of[-1.35,1.35]){cyl(.45,.3,0x151515,x,.45,z,g).rotation.z=Math.PI/2;cyl(.2,.32,0xcccccc,x,.45,z,g).rotation.z=Math.PI/2}
+for(const x of[-.7,.7]){box(.4,.2,.05,0xfff3b0,x,.85,2.12,g);box(.4,.2,.05,0xd01010,x,.85,-2.12,g)}scene.add(g);return g}
+
+build();
+let n=1;for(const x of[-48,-18,18,48]){house(x,86,1,n++*11);house(x,115,-1,n++*11)}
+sign('Maple & Oak Streets ⬆',7,1.2,-62,3,93,Math.PI/2,'#2f6b3a');
+const HOME=[-9,-3,3,9].map(x=>[x,22,Math.PI]),cars=HOME.map((h,i)=>car([0xc0392b,0x2472b5,0xe6b32e,0x2f8a57][i]));
+[[-6,12,0x555b66],[12,12,0xffffff]].forEach(a=>{car(a[2]).position.set(a[0],0,a[1]);block(a[0],a[1],2.4,4.4)});
+
+const me={x:0,z:10,r:Math.PI,car:-1,v:0,name:'Chef',role:'order',j:Date.now(),id:'me',acts:[],knock:-1,knockT:0,honk:0,jobN:0,quit:false,y:0,vy:0,ext:false};
+let W={orders:[],money:0,dough:12,id:1,next:0,cars:HOME.map(a=>a.slice()),done:{},mgr:null,jobs:{},jn:0,open:true,note:['',0]};
+let room=null,code='',playing=false,joinedAt=0,peers=[],yaw=0,pitch=.45,seq=Date.now();
+const others=new Map(),bots=new Map(),keys={};
+const num=v=>Number.isFinite(v)?v:0;
+function hostId(){let best=[me.j,me.id];for(const p of peers){const j=p.presence.j;if(!p.sameTab&&Number.isFinite(j)&&(j<best[0]||(j===best[0]&&p.peer<best[1])))best=[j,p.peer]}return best[1]}
+const isHost=()=>hostId()===me.id&&(!room||Date.now()-joinedAt>2500);
+function say(s){$('msg').textContent=s;$('msg').hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>$('msg').hidden=true,3000)}
+
+const NOTES=['Great job, team!','Hurry up with those orders!','Everyone clean your station.','Staff meeting in the office!'];
+const present=id=>id===me.id||peers.some(p=>p.peer===id);
+const held=id=>W.orders.find(o=>o.by===id&&(o.g==='raw'||o.g==='held'));
+function order(src){src=src||['c','c','d','h','h'][Math.random()*5|0];W.orders.push({i:W.id++,s:src,g:src==='h'?'ring':'new',top:Math.random()*64&Math.random()*64|(1<<(Math.random()*6|0)),d:Math.random()*4|0,h:Math.random()*8|0,t:0,by:'',baker:'',k:0})}
+function apply(from,type,a){a=a||{};const o=W.orders.find(o=>o.i===a.i),mine=o&&o.by===from,boss=W.mgr===from,fired=(W.jobs[from]||{}).r==='fired',has=held(from);
+if(type==='claim'&&(!W.mgr||!present(W.mgr))&&!fired){W.mgr=from;delete W.jobs[from]}
+if(type==='quit'&&boss)W.mgr=null;
+if(boss){if(type==='job'&&a.p!==from&&['order','cook','drive','del','phone','fired'].includes(a.r))W.jobs[a.p]={r:a.r,n:++W.jn};
+if(type==='stock'){W.dough+=10;W.money-=20}if(type==='rush'&&W.orders.length<8)order();if(type==='open')W.open=!W.open;if(type==='note'&&NOTES[a.k])W.note=[NOTES[a.k],++W.jn]}
+if(type==='park'&&W.cars[a.k])W.cars[a.k]=[num(a.x),num(a.z),num(a.r)];
+if(fired||!o)return;
+if(type==='take'&&o.g==='new')o.g='kit';
+if(type==='ans'&&o.g==='ring')o.g='kit';
+if(type==='make'&&o.g==='kit'&&!has&&W.dough>0){o.g='raw';o.by=from;W.dough--}
+if(type==='bake'&&o.g==='raw'&&mine&&!W.orders.some(q=>(q.g==='oven'||q.g==='baked'||q.g==='fire')&&q.k===a.k)){o.g='oven';o.k=a.k;o.baker=from;o.by='';o.t=Date.now()+8000}
+if(type==='out'&&o.g==='baked'&&!has){o.g='held';o.by=from}
+if(type==='douse'&&o.g==='fire')o.g='kit';
+if(type==='shelve'&&o.g==='held'&&mine){o.g='shelf';o.by=''}
+if(type==='grab'&&o.g==='shelf'&&!has){o.g='held';o.by=from}
+if(type==='give'&&o.g==='held'&&mine){o.g='done';o.by='';W.money+=o.s==='h'?20:14;o.t=Date.now()+(o.s==='h'?0:12000)}}
+function send(type,a){if(isHost())apply(me.id,type,a);else{me.acts.push([++seq,type,a||{}]);me.acts=me.acts.slice(-5)}}
+function hostTick(now){
+for(const p of peers){if(p.sameTab||!Array.isArray(p.presence.a))continue;for(const a of p.presence.a)if(Array.isArray(a)&&a[0]>(W.done[p.peer]||0)){W.done[p.peer]=a[0];apply(p.peer,a[1],a[2])}}
+if(W.mgr&&!present(W.mgr))W.mgr=null;
+if(!W.mgr)for(const k in W.jobs)if(W.jobs[k].r==='fired')delete W.jobs[k];
+for(const o of W.orders){if(o.g==='oven'&&now>o.t){o.g='baked';o.t=now+10000}else if(o.g==='baked'&&now>o.t)o.g='fire';if(o.by&&(!present(o.by)||(W.jobs[o.by]||{}).r==='fired')){if(o.g==='raw'){o.g='kit';W.dough++}else o.g='shelf';o.by=''}}
+W.orders=W.orders.filter(o=>!(o.g==='done'&&now>o.t));
+if(now>W.next){if(W.open&&W.orders.length<6)order();W.next=now+18000}}
+function sync(){if(!room)return;const h=isHost();
+if(!h){const p=peers.find(p=>p.peer===hostId());const w=p&&p.presence.w;if(w&&Array.isArray(w.orders)&&Array.isArray(w.cars)&&w.jobs)W=JSON.parse(JSON.stringify(w))}
+room.presence({j:me.j,n:me.name,o:me.role,hk:me.honk,kn:me.knock,ex:me.ext,p:[+me.x.toFixed(2),+me.z.toFixed(2),+me.r.toFixed(2)],c:me.car,y:+me.y.toFixed(2),a:me.acts,w:h?W:null}).catch(()=>{})}
+
+const near=(x,z,d)=>Math.hypot(me.x-x,me.z-z)<d;
+const desc=o=>TOPS.filter((_,i)=>o.top>>i&1).join(', ')+' + '+DRINKS[o.d];
+let audio=null;
+function beep(f,dur,type='square',at=0){if(!audio)return;const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+at;o.type=type;o.frequency.value=f;g.gain.setValueAtTime(.08,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(audio.destination);o.start(t);o.stop(t+dur)}
+const horn=()=>{beep(392,.6);beep(494,.6)},ding=()=>{beep(880,.4,'sine');beep(1320,.7,'sine',.18)};
+const OVX=[-13,-9,-5];
+function speak(o){$('speech').textContent='📞 Caller: “Hi! I’d like a pizza with '+TOPS.filter((_,i)=>o.top>>i&1).join(', ')+', and a '+DRINKS[o.d]+'. Please deliver it to '+houses[o.h].addr+'!”';$('speech').hidden=false;clearTimeout(speak.t);speak.t=setTimeout(()=>$('speech').hidden=true,7000)}
+function action(){const R=me.role,O=W.orders,find=(s,g)=>O.find(o=>o.s===s&&o.g===g);let o;
+const h=held(me.id);
+if(me.car>=0)return['Get out of the car',()=>{send('park',{k:me.car,x:me.x,z:me.z,r:me.r});W.cars[me.car]=[me.x,me.z,me.r];const sx=Math.cos(me.r)*2,sz=-Math.sin(me.r)*2,u=hit(me.x+sx,me.z+sz,.4)?-1:1;me.x+=sx*u;me.z+=sz*u;me.car=-1;me.v=0}];
+if(R!=='fired'){
+if(me.ext){const f=O.find(o=>o.g==='fire'&&near(OVX[o.k],-27,2.4));if(f)return['Put out the fire',()=>{send('douse',{i:f.i});me.ext=false;sprayK=f.k;sprayT=Date.now()+1500;say('Fire’s out! That pizza is burnt, so make it again.')}];if(near(-15,-24,2.2))return['Put the extinguisher back',()=>me.ext=false]}else if(!h&&near(-15,-24,2.2))return['Grab fire extinguisher',()=>me.ext=true];
+if(h&&h.g==='raw'){const k=OVX.findIndex((x,i)=>near(x,-27,1.9)&&!O.some(q=>(q.g==='oven'||q.g==='baked'||q.g==='fire')&&q.k===i));if(k>=0)return['Put in oven',()=>send('bake',{i:h.i,k})]}
+if(h&&h.g==='held'){
+const hi=houses.findIndex(a=>near(a.x,a.z-a.f*.5,2.8));
+if(hi>=0&&h.s==='h'){if(me.knock!==hi)return['Knock on the door',()=>{me.knock=hi;me.knockT=Date.now();beep(140,.1);beep(140,.1,'square',.2);beep(140,.1,'square',.4)}];
+if(Date.now()-me.knockT>900){if(hi!==h.h)return['Ask about the address',()=>say('Neighbor: “Wrong house! You want '+houses[h.h].addr+'.”')];return['Give them the pizza',()=>{send('give',{i:h.i});say('Neighbor: “Thank you so much!” +$20');setTimeout(()=>me.knock=-1,2500)}]}return null}
+if(h.s==='c'&&near(8,-9.2,2.2))return['Set pizza on the front desk',()=>send('give',{i:h.i})];
+if(h.s==='d'&&near(-14.4,-12,2.6))return['Set pizza at the drive-through',()=>send('give',{i:h.i})];
+if(near(13,-10.5,2))return['Set on the delivery shelf',()=>send('shelve',{i:h.i})]}
+if(!h&&!me.ext){const b=O.find(o=>o.g==='baked'&&near(OVX[o.k],-27,1.9));if(b)return['Take pizza out of oven',()=>send('out',{i:b.i})];
+if((o=O.find(o=>o.g==='shelf'))&&near(13,-10.5,2))return['Pick up pizza #'+o.i,()=>send('grab',{i:o.i})]}}
+const k=W.cars.findIndex((c,i)=>near(c[0],c[1],3.2)&&!peers.some(p=>!p.sameTab&&p.presence.c===i));
+if(k>=0)return['Drive this car',()=>{const c=W.cars[k];me.car=k;me.x=c[0];me.z=c[1];me.r=c[2];yaw=me.r+Math.PI}];
+if(R==='phone'&&near(-8,-8,3.5)&&(o=find('h','ring')))return['Answer the phone',()=>{speak(o);send('ans',{i:o.i})}];
+if(R==='order'&&near(0,-10,7)&&(o=find('c','new')))return['Take order #'+o.i,()=>{say('“I’d like '+desc(o)+', please!”');send('take',{i:o.i})}];
+if(R==='drive'&&near(-14,-12,3.5)&&(o=find('d','new')))return['Take drive-through order #'+o.i,()=>{say('“Could I get '+desc(o)+'?”');send('take',{i:o.i})}];
+if(R==='cook'&&!h&&!me.ext&&near(-7,-21,5.5)&&(o=O.find(o=>o.g==='kit')))return['Make order #'+o.i,()=>openMake(o)];
+if(R==='mgr'&&near(11,-24,4))return['Use the manager computer',()=>{$('mgr').hidden=false;sig=''}];
+return null}
+let making=0,sig='';
+function openMake(o){making=o.i;$('ticket').textContent='Ticket #'+o.i+': '+desc(o);$('tops').querySelectorAll('input').forEach(c=>c.checked=false);$('make').hidden=false}
+TOPS.forEach(t=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';l.append(c,t);$('tops').append(l)});
+DRINKS.forEach((d,i)=>$('drink').add(new Option(d,i)));
+$('close').onclick=()=>$('make').hidden=true;
+$('bake').onclick=()=>{const o=W.orders.find(o=>o.i===making);let m=0;$('tops').querySelectorAll('input').forEach((c,i)=>m|=c.checked<<i);
+if(!o)return $('make').hidden=true;if(W.dough<1)return say('Out of dough. A manager needs to order more.');if(m!==o.top||+$('drink').value!==o.d)return say('That doesn’t match the ticket. Check the toppings and drink.');send('make',{i:o.i});$('make').hidden=true;say('Now carry it to an oven.')};
+NOTES.forEach((t,i)=>$('note').add(new Option(t,i)));
+$('stock').onclick=()=>send('stock');$('rush').onclick=()=>send('rush');$('open').onclick=()=>send('open');$('tell').onclick=()=>send('note',{k:+$('note').value});$('shut').onclick=()=>$('mgr').hidden=true;
+const JOBS={order:'Take orders',cook:'Cook',drive:'Drive-through',del:'Delivery',phone:'Phones',fired:'Fired'};
+function staff(){const L=peers.filter(p=>!p.sameTab),s=L.map(p=>p.peer+p.presence.n+p.presence.o).join();if(s===sig)return;sig=s;
+$('staff').replaceChildren(...L.map(p=>{const d=document.createElement('div'),sel=document.createElement('select'),f=document.createElement('button');for(const k in JOBS)sel.add(new Option(JOBS[k],k));sel.value=p.presence.o;sel.onchange=()=>send('job',{p:p.peer,r:sel.value});f.textContent='Fire';f.onclick=()=>send('job',{p:p.peer,r:'fired'});d.append(String(p.presence.n||'Chef').slice(0,12)+' ',sel,' ',f);return d}));
+if(!L.length)$('staff').textContent='No other workers are here yet.'}
+const HINT={order:'Take orders behind the counter.',cook:'Make at the steel table, then carry to an oven.',mgr:'Use the computer at the office desk.',drive:'Work the window on the left wall.',del:'Grab pizzas from the shelf or ovens and drive them out.',phone:'Answer the phone at the left end of the counter.',fired:'You’ve been fired. The manager can give you a new job.'};
+let current=null;const use=()=>{if(current&&$('make').hidden&&$('mgr').hidden){current[1]();current=null}};
+$('act').onclick=use;
+$('role').onchange=e=>{const v=e.target.value;e.target.blur();
+if(v==='mgr'){if(W.mgr&&W.mgr!==me.id)say('There’s already a manager.');else{me.quit=false;send('claim')}}else{if(W.mgr===me.id){me.quit=true;send('quit')}me.role=v;$('mgr').hidden=true}
+e.target.value=me.role};
+const jump=()=>{if(playing&&me.car<0&&me.y===0)me.vy=6};$('jump').onpointerdown=e=>{e.preventDefault();jump()};
+const honk=()=>{if(me.car>=0){me.honk++;horn()}};$('horn').onclick=honk;
+onkeydown=e=>{if(!playing)return;const k=e.key.toLowerCase();keys[k]=1;if(k==='e'&&!e.repeat)use();if(k==='h'&&!e.repeat)honk();if(k===' '){e.preventDefault();document.activeElement.blur();if(!e.repeat)jump()}if(k.startsWith('arrow'))e.preventDefault()};
+onkeyup=e=>keys[e.key.toLowerCase()]=0;onblur=()=>{for(const k in keys)keys[k]=0};
+let drag=null,stick={x:0,y:0};
+ren.domElement.onpointerdown=e=>{drag=[e.clientX,e.clientY];ren.domElement.setPointerCapture(e.pointerId)};
+ren.domElement.onpointermove=e=>{if(!drag)return;yaw-=(e.clientX-drag[0])*.006;pitch=Math.max(.15,Math.min(1.2,pitch+(e.clientY-drag[1])*.004));drag=[e.clientX,e.clientY]};
+ren.domElement.onpointerup=ren.domElement.onpointercancel=()=>drag=null;
+const S=$('stick'),sm=e=>{const r=S.getBoundingClientRect();stick={x:Math.max(-1,Math.min(1,(e.clientX-r.x-55)/40)),y:Math.max(-1,Math.min(1,(e.clientY-r.y-55)/40))}};
+S.onpointerdown=e=>{S.setPointerCapture(e.pointerId);sm(e)};S.onpointermove=e=>{if(S.hasPointerCapture(e.pointerId))sm(e)};S.onpointerup=S.onpointercancel=()=>stick={x:0,y:0};
+
+async function start(c){me.name=$('name').value.trim()||'Chef';code=c;me.j=Date.now();$('start').hidden=true;$('hud').hidden=false;playing=true;document.activeElement.blur();try{audio=new AudioContext()}catch(e){}
+let ok=false;try{const r=window.claude&&await claude.use('room');if(r){const g=await r.join('pz-'+c.toLowerCase());joinedAt=Date.now();room=g;ok=true;
+g.onPeers(ch=>{peers=ch.peers.filter(p=>p.kind==='viewer');const s=peers.find(p=>p.sameTab);if(s)me.id=s.peer},()=>{room=null;peers=[];code='solo';say('Connection lost. You’re playing alone now.')})}}catch(e){}
+if(!ok){code='solo';say('Couldn’t connect to other players, so this is a solo game.')}}
+$('create').onclick=()=>start(Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random()*24|0]).join(''));
+$('join').onclick=()=>{const c=$('code').value.trim().toUpperCase();if(c.length===4)start(c);else $('code').placeholder='Enter all 4 letters'};
+
+function hit(x,z,r){return solids.some(s=>x>s[0]-r&&x<s[2]+r&&z>s[1]-r&&z<s[3]+r)}
+function move(dt){const up=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)-stick.y,side=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+stick.x;
+if(!$('make').hidden||!$('mgr').hidden)return false;
+if(me.car>=0){me.v+=up*16*dt;me.v*=1-1.1*dt;me.v=Math.max(-7,Math.min(17,me.v));me.r-=side*dt*1.8*Math.max(-1,Math.min(1,me.v/5));
+const x=me.x+Math.sin(me.r)*me.v*dt,z=me.z+Math.cos(me.r)*me.v*dt;if(hit(x,z,1.5)||Math.abs(x)>135||z>140||z<-50)me.v*=-.3;else{me.x=x;me.z=z}
+if(!drag){let d=me.r+Math.PI-yaw;yaw+=Math.atan2(Math.sin(d),Math.cos(d))*Math.min(1,dt*3)}return false}
+const l=Math.hypot(up,side);if(l<.1)return false;const s=6*dt/Math.max(1,l);
+const dx=(-Math.sin(yaw)*up+Math.cos(yaw)*side)*s,dz=(-Math.cos(yaw)*up-Math.sin(yaw)*side)*s;
+if(!hit(me.x+dx,me.z,.4))me.x+=dx;if(!hit(me.x,me.z+dz,.4))me.z+=dz;me.r=Math.atan2(dx,dz);return true}
+
+const self=person(0xb3261e,true);
+function glide(g,x,z,dt,t){const dx=x-g.position.x,dz=z-g.position.z,d=Math.hypot(dx,dz);if(d>.1){const s=Math.min(d,4*dt);g.position.x+=dx/d*s;g.position.z+=dz/d*s;g.rotation.y=Math.atan2(dx,dz)}walk(g,d>.1,t);return d}
+const TABLE=o=>[[-11,-6,6,11][o.i%4],o.i%8<4?-3.5:1];
+function drawBots(dt,t){let c=0,d=0;const live=new Set();
+for(const o of W.orders){if(o.s==='h')continue;live.add(o.i);let b=bots.get(o.i);
+if(o.s==='c'){if(!b){b={g:person([0x2472b5,0x7b4fa3,0x2f8a57,0xd9822b][o.i%4]),way:[[0,7],[0,1]]};b.g.position.set((o.i%5)-2,0,14);bots.set(o.i,b)}
+const sat=o.g!=='new'&&o.g!=='kit',[tx,tz]=TABLE(o);
+if(b.way.length){if(glide(b.g,...b.way[0],dt,t)<.2)b.way.shift()}
+else{const q=sat?[tx-1.4,tz]:[[0,-4,4][c%3],-6.6+Math.floor(c++/3)*1.8];if(glide(b.g,...q,dt,t)<.2)b.g.rotation.y=sat?Math.PI/2:Math.PI}}
+else{if(!b){b={g:car(0x6a5acd)};b.g.position.set(-20,0,28);bots.set(o.i,b)}const tz=-12+d++*5,p=b.g.position;b.g.rotation.y=Math.PI;p.z+=Math.sign(tz-p.z)*Math.min(Math.abs(tz-p.z),9*dt)}}
+for(const[i,b]of bots)if(!live.has(i)){scene.remove(b.g);bots.delete(i)}}
+function drawPeers(dt,t){const live=new Set();for(const p of peers){const s=p.presence,q=s.p;if(p.sameTab||!Array.isArray(q))continue;live.add(p.peer);let g=others.get(p.peer);
+if(!g){g=person(0xb3261e,true);g.position.set(num(q[0]),0,num(q[1]));g.userData.hk=s.hk;others.set(p.peer,g)}
+if(s.hk!==g.userData.hk){g.userData.hk=s.hk;if(near(num(q[0]),num(q[1]),60))horn()}
+const k=s.c;g.visible=!(k>=0);if(cars[k]){cars[k].position.set(num(q[0]),0,num(q[1]));cars[k].rotation.y=num(q[2])}else{glide(g,num(q[0]),num(q[1]),dt*2,t);g.position.y=num(s.y);if(held(p.peer)||s.ex)walk(g,false,t,true);carryExt(g,!!s.ex)}}
+for(const[i,g]of others)if(!live.has(i)){scene.remove(g);others.delete(i)}}
+
+function pie(o){const g=new T.Group();cyl(.42,.08,0xd9a057,0,0,0,g);cyl(.36,.1,0xf2c94c,0,.005,0,g);const col=[0xb3261e,0xd8c3a0,0x3f7d35,0x222222,0xe8908a,0xffe04a];let j=0;TOPS.forEach((_,i)=>{if(o.top>>i&1)for(let k=0;k<5;k++){const a=j*2.4,r=.07+(j%5)*.055;j++;cyl(.045,.03,col[i],Math.cos(a)*r,.065,Math.sin(a)*r,g)}});scene.add(g);return g}
+const pies=new Map();
+function drawPies(){const live=new Set();let sh=0;for(const o of W.orders){let at=null,tilt=0,s=1;
+if(o.g==='raw'||o.g==='held'){const mine=o.by===me.id,c=mine?self:others.get(o.by);if(c&&c.visible){const r=c.rotation.y;at=[c.position.x+Math.sin(r)*.68,1.3+c.position.y,c.position.z+Math.cos(r)*.68]}}
+if(o.g==='oven'||o.g==='baked'||o.g==='fire'){at=[OVX[o.k],1.15,-27.74];tilt=1.25;s=.85}
+if(o.g==='shelf')at=[13,1.06+sh++*.12,-10.5];
+if(o.g==='done'&&o.s==='c'){const[x,z]=TABLE(o);at=[x,1.06,z]}
+if(o.g==='done'&&o.s==='d')at=[-15.6,1.18,-12];
+if(!at)continue;live.add(o.i);let m=pies.get(o.i);if(!m){m=pie(o);pies.set(o.i,m)}m.position.set(...at);m.rotation.x=tilt;m.scale.setScalar(s);if(o.g==='fire')m.traverse(c=>{if(c.isMesh)c.material=M(0x141010)})}
+for(const[i,m]of pies)if(!live.has(i)){scene.remove(m);pies.delete(i)}}
+
+const glows=OVX.map(x=>{const m=new T.MeshBasicMaterial({color:0x1a0f0a});box(2.2,.72,.04,m,x,1.15,-27.84);return m});
+box(.5,.18,.4,0xb3261e,-8,1.24,-8);box(.6,.1,.15,0x222222,-8,1.4,-8);
+solid(1.8,1,1,0xc0c0c0,13,-10.5);sign('DELIVERY SHELF',2.2,.45,13,.6,-9.95);
+sign('PHONE',1.2,.4,-8,.7,-7.45);box(1.4,.04,.8,0xffdd33,8,1.23,-8);
+box(.8,.08,1.6,0xffdd33,-15.6,1.12,-12);
+const bakedAt=new Map(),burnt=new Set();let sprayK=0,sprayT=0;
+function extg(){const g=new T.Group();cyl(.16,.7,0xd01010,0,0,0,g);cyl(.06,.16,0x222222,0,.43,0,g);box(.34,.06,.08,0x222222,.14,.5,0,g);scene.add(g);return g}
+function carryExt(p,on){let e=p.userData.ext;if(!e){if(!on)return;e=p.userData.ext=extg();p.add(e);e.position.set(0,1.15,.6)}e.visible=on}
+extg().position.set(-15.55,1.2,-24);sign('FIRE EXTINGUISHER',2,.4,-15.75,2.2,-24,Math.PI/2);
+const flames=OVX.map(x=>{const g=new T.Group();g.position.set(x,1.5,-27.7);for(let j=0;j<7;j++){const c=new T.Mesh(new T.ConeGeometry(.22,.9,8),new T.MeshBasicMaterial({color:j%2?0xffb300:0xff4500,transparent:true,opacity:.85}));c.position.set((j-3)*.3,.2,(j%2)*.15);g.add(c)}g.visible=false;scene.add(g);return g});
+const puffs=new T.Group();puffs.visible=false;scene.add(puffs);for(let j=0;j<14;j++)ball(.18+(j%3)*.08,0xffffff,Math.sin(j*2.4)*.8,1.3+(j%5)*.2,-27.5+Math.cos(j*2.4)*.3,puffs);
+const inDoors=[-10,8].map(x=>{const g=new T.Group();g.position.set(x,0,-14);scene.add(g);box(2.95,2.95,.12,0x8a5a35,1.5,1.48,0,g);box(1,.8,.16,0x9fd8e8,1.5,2.1,0,g);ball(.1,0xd4af37,2.6,1.3,.14,g);box(3,.6,.4,0xf3e2bd,x+1.5,3.3,-14);return g});
+const logoTex=(()=>{const c=document.createElement('canvas');c.width=256;c.height=96;const g=c.getContext('2d');g.fillStyle='#fff6e3';g.fillRect(0,0,256,96);g.fillStyle='#e0a84a';g.beginPath();g.moveTo(12,14);g.lineTo(76,22);g.lineTo(30,86);g.fill();g.fillStyle='#b3261e';for(const[x,y]of[[32,32],[50,36],[34,55]]){g.beginPath();g.arc(x,y,7,0,7);g.fill()}g.font="38px 'Lilita One',sans-serif";g.fillText('TONY’S',92,44);g.fillText('PIZZA',100,82);const t=new T.CanvasTexture(c);t.encoding=T.sRGBEncoding;return t})();
+function logos(){const m=new T.MeshBasicMaterial({map:logoTex});cars.forEach(c=>{for(const s of[-1,1]){const p=new T.Mesh(new T.PlaneGeometry(1.7,.62),m);p.position.set(s*1.12,.8,0);p.rotation.y=s*Math.PI/2;c.add(p);const q=p.clone();q.position.set(0,2.15,-.2+s*.06);q.rotation.y=s>0?0:Math.PI;c.add(q)}})}
+(document.fonts?document.fonts.load("38px 'Lilita One'"):Promise.resolve()).catch(()=>{}).then(()=>{logoTex.image.getContext('2d').font="38px 'Lilita One'";logos()});
+
+const rang=new Set();let noteN=0,lastRing=0;
+function notices(){const j=W.jobs[me.id];
+if(j&&j.n!==me.jobN){me.jobN=j.n;me.role=j.r;say(j.r==='fired'?'The manager fired you!':'The manager moved you to: '+JOBS[j.r])}else if(!j&&me.role==='fired')me.role='order';
+if(W.mgr!==me.id)me.quit=false;
+if(W.mgr===me.id&&!me.quit)me.role='mgr';else if(me.role==='mgr')me.role='order';
+if(me.role!=='mgr')$('mgr').hidden=true;else if(!$('mgr').hidden)staff();
+$('role').value=me.role;$('role').disabled=me.role==='fired';
+if(W.note[1]>noteN){noteN=W.note[1];say('Manager: '+W.note[0])}
+if(me.car>=0||me.role==='fired')me.ext=false;
+let urgent=1e9;for(const o of W.orders){if(o.g!=='baked'&&o.g!=='fire'){rang.delete(o.i);bakedAt.delete(o.i);burnt.delete(o.i);continue}
+if(o.g==='baked'){if(!bakedAt.has(o.i))bakedAt.set(o.i,Date.now());if(o.baker===me.id||me.role==='cook')urgent=Math.min(urgent,Math.max(0,10000-Date.now()+bakedAt.get(o.i)));if(o.baker===me.id&&!rang.has(o.i)){rang.add(o.i);say('Pizza is done!');ding()}}
+else if(!burnt.has(o.i)){burnt.add(o.i);say('FIRE! Grab the extinguisher in the kitchen!');for(let j=0;j<4;j++)beep(1200,.15,'square',j*.25)}}
+$('burn').hidden=urgent>1e8;if(urgent<1e8){$('burn').firstChild.textContent='Take the pizza out! '+Math.ceil(urgent/1000)+'s';const b=$('burn').lastChild;b.style.width=urgent/100+'%';b.style.background=urgent<4000?'#d01010':'#e8a020'}
+if(me.role==='phone'&&Date.now()-lastRing>3000&&W.orders.some(o=>o.g==='ring')){lastRing=Date.now();beep(950,.15,'sine');beep(950,.15,'sine',.25)}
+if(me.knock>=0&&!near(houses[me.knock].x,houses[me.knock].z,8))me.knock=-1}
+
+let last=performance.now(),acc=0;
+function frame(now){const dt=Math.min(.05,(now-last)/1000),t=now/1000;last=now;requestAnimationFrame(frame);
+const moving=playing&&move(dt);if(playing&&isHost())hostTick(Date.now());
+W.cars.forEach((c,i)=>{if(i===me.car){cars[i].position.set(me.x,0,me.z);cars[i].rotation.y=me.r}else{cars[i].position.set(num(c[0]),0,num(c[1]));cars[i].rotation.y=num(c[2])}});
+const h=held(me.id);me.vy-=18*dt;me.y=Math.max(0,me.y+me.vy*dt);if(!me.y)me.vy=0;self.position.set(me.x,me.y,me.z);self.rotation.y=me.r;self.visible=me.car<0;walk(self,moving,t,!!h||me.ext);carryExt(self,me.ext);puffs.visible=Date.now()<sprayT;puffs.position.x=OVX[sprayK];drawPeers(dt,t);drawBots(dt,t);drawPies();
+glows.forEach((m,i)=>{const o=W.orders.find(o=>(o.g==='oven'||o.g==='baked'||o.g==='fire')&&o.k===i);const f=!!o&&o.g==='fire';flames[i].visible=f;if(f)flames[i].children.forEach((c,j)=>c.scale.y=1+.4*Math.sin(t*13+j*2));m.color.setHex(!o?0x1a0f0a:f?0xff3000:o.g==='baked'?0x2e9e4f:Math.sin(t*8)>0?0xff6a00:0xe04800)});
+houses.forEach((a,i)=>{const open=(me.knock===i&&Date.now()-me.knockT>700)||peers.some(p=>!p.sameTab&&p.presence.kn===i);a.door.rotation.y+=((open?-a.f*1.8:0)-a.door.rotation.y)*dt*5;a.bot.visible=Math.abs(a.door.rotation.y)>.6});
+for(const[d,s]of door){const open=[self,...others.values(),...[...bots.values()].map(b=>b.g)].some(g=>Math.hypot(g.position.x,g.position.z-4)<3.5);d.rotation.y+=((open?s*1.6:0)-d.rotation.y)*dt*6}
+for(const d of inDoors){const open=[self,...others.values()].some(g=>g.visible&&Math.hypot(g.position.x-d.position.x-1.5,g.position.z+14)<2.8);d.rotation.y+=((open?1.6:0)-d.rotation.y)*dt*6}
+const inside=Math.abs(me.x)<16&&me.z<4&&me.z>-30;roof.visible=!inside;
+const dist=me.car>=0?11:inside?7.5:8,pt=inside?Math.max(.7,pitch):pitch;
+cam.position.set(me.x+Math.sin(yaw)*Math.cos(pt)*dist,1.6+Math.sin(pt)*dist,me.z+Math.cos(yaw)*Math.cos(pt)*dist);cam.lookAt(me.x,1.5,me.z);
+if(!playing){cam.position.set(Math.sin(t*.15)*20,14,32);cam.lookAt(0,1,-4)}
+sun.position.set(me.x+20,40,me.z+25);sun.target.position.set(me.x,0,me.z);
+acc+=dt;if(acc>.1&&playing){acc=0;sync();notices();current=action();$('act').hidden=!current;if(current&&$('act').textContent!==current[0])$('act').textContent=current[0];
+$('horn').hidden=me.car<0;
+const show=me.car>=0&&h&&h.s==='h';$('addr').hidden=!show;if(show)$('addr').textContent='Deliver to: '+houses[h.h].addr;
+$('stat').textContent=`Code ${code} · ${Math.max(1,peers.length)} online · $${W.money} · dough ${W.dough}${W.open?'':' · closed'}`;$('hint').textContent=HINT[me.role];
+const NAMES={ring:'phone ringing',new:'waiting to order',kit:'needs making',raw:'going to the oven',oven:'baking',baked:'done, in the oven',fire:'ON FIRE!',held:'being carried',shelf:'on delivery shelf',done:'served'};
+$('orders').replaceChildren(...W.orders.map(o=>{const e=document.createElement('div');e.textContent=`#${o.i} ${o.s==='c'?'Counter':o.s==='d'?'Drive-thru':'Home'}: ${NAMES[o.g]}${o.g!=='ring'&&o.g!=='new'&&o.g!=='done'?' ('+desc(o)+(o.s==='h'&&houses[o.h]?', to '+houses[o.h].addr:'')+')':''}`;return e}))}
+ren.render(scene,cam)}
+requestAnimationFrame(frame);
+setInterval(()=>{if(playing&&document.hidden){if(isHost())hostTick(Date.now());sync()}},500);
+</script></body></html>
